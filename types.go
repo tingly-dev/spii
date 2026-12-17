@@ -1,7 +1,10 @@
 // Package spii finds structured, high-confidence personal data and secret
-// strings in free text, using only the Go standard library.
+// strings in free text, using only the Go standard library, and can
+// reversibly pseudonymize what it finds: each match is replaced with a
+// stable alias token recorded in a Mapping, so the real value can be
+// restored later (see Anonymize/Restore).
 //
-// Scope: this package only detects data with a verifiable shape (a regex,
+// Scope: detection only covers data with a verifiable shape (a regex,
 // plus a checksum or format rule where one exists) — emails, phone numbers,
 // payment cards, government ID numbers, IP addresses, and provider API
 // keys/tokens. It deliberately does not attempt free-text entity recognition

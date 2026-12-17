@@ -9,6 +9,12 @@ LLM and cloud providers.
 import "github.com/tingly-dev/spii"
 
 matches := spii.Detect(text)
+
+// Reversibly pseudonymize: replace each match with a stable alias token,
+// then restore it later.
+mapping := spii.NewMapping()
+anonymized, _ := spii.Anonymize(text, mapping)
+restored, _ := spii.Restore(anonymized, mapping)
 ```
 
 ## Scope

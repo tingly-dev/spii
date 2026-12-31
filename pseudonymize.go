@@ -21,12 +21,10 @@ const AliasTokenPrefix = "TINGLY_PII_"
 // Anonymizers (a value already in the Mapping keeps its alias). The zero
 // value is ready to use.
 //
-// The exported fields are kept for JSON persistence and backward
-// compatibility. Reading them while another goroutine anonymizes, or writing
-// them directly, is a data race; use the methods instead.
+// The tables are private: all access goes through the locked methods.
 type Mapping struct {
-	AliasToReal map[string]string `json:"alias_to_real,omitempty"`
-	RealToAlias map[string]string `json:"real_to_alias,omitempty"`
+	aliasToReal map[string]string
+	realToAlias map[string]string
 
 	mu       sync.RWMutex
 	replacer *strings.Replacer // cached Restore replacer; nil = stale
@@ -34,21 +32,21 @@ type Mapping struct {
 
 // NewMapping returns an empty, ready-to-use Mapping.
 func NewMapping() *Mapping {
-	return &Mapping{AliasToReal: make(map[string]string), RealToAlias: make(map[string]string)}
+	return &Mapping{aliasToReal: make(map[string]string), realToAlias: make(map[string]string)}
 }
 
 // Len reports how many values are recorded.
 func (m *Mapping) Len() int {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return len(m.AliasToReal)
+	return len(m.aliasToReal)
 }
 
 // AliasOf returns the alias recorded for a real value.
 func (m *Mapping) AliasOf(real string) (string, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	a, ok := m.RealToAlias[real]
+	a, ok := m.realToAlias[real]
 	return a, ok
 }
 
@@ -56,7 +54,7 @@ func (m *Mapping) AliasOf(real string) (string, bool) {
 func (m *Mapping) RealOf(alias string) (string, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	r, ok := m.AliasToReal[alias]
+	r, ok := m.aliasToReal[alias]
 	return r, ok
 }
 
@@ -64,23 +62,16 @@ func (m *Mapping) RealOf(alias string) (string, bool) {
 func (m *Mapping) Aliases() map[string]string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	out := make(map[string]string, len(m.AliasToReal))
-	for k, v := range m.AliasToReal {
+	out := make(map[string]string, len(m.aliasToReal))
+	for k, v := range m.aliasToReal {
 		out[k] = v
 	}
 	return out
 }
 
-// MayContainAlias is a cheap pre-check: a text with no default alias prefix
-// cannot need restoring. (Mapping.Restore does not rely on it, so custom
-// AliasFuncs with other prefixes still restore.)
-func MayContainAlias(text string) bool {
-	return text != "" && strings.Contains(text, AliasTokenPrefix)
-}
-
 func (m *Mapping) aliasFor(f AliasFunc, typ EntityType, real string) (string, error) {
 	m.mu.RLock()
-	alias, ok := m.RealToAlias[real]
+	alias, ok := m.realToAlias[real]
 	m.mu.RUnlock()
 	if ok {
 		return alias, nil
@@ -91,20 +82,20 @@ func (m *Mapping) aliasFor(f AliasFunc, typ EntityType, real string) (string, er
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if existing, ok := m.RealToAlias[real]; ok { // lost a race
+	if existing, ok := m.realToAlias[real]; ok { // lost a race
 		return existing, nil
 	}
-	if other, taken := m.AliasToReal[alias]; taken && other != real {
+	if other, taken := m.aliasToReal[alias]; taken && other != real {
 		return "", ErrAliasCollision
 	}
-	if m.RealToAlias == nil {
-		m.RealToAlias = make(map[string]string)
+	if m.realToAlias == nil {
+		m.realToAlias = make(map[string]string)
 	}
-	if m.AliasToReal == nil {
-		m.AliasToReal = make(map[string]string)
+	if m.aliasToReal == nil {
+		m.aliasToReal = make(map[string]string)
 	}
-	m.RealToAlias[real] = alias
-	m.AliasToReal[alias] = real
+	m.realToAlias[real] = alias
+	m.aliasToReal[alias] = real
 	m.replacer = nil
 	return alias, nil
 }
@@ -128,7 +119,7 @@ func (m *Mapping) Restore(text string) (string, bool) {
 func (m *Mapping) restorer() *strings.Replacer {
 	m.mu.RLock()
 	r := m.replacer
-	n := len(m.AliasToReal)
+	n := len(m.aliasToReal)
 	m.mu.RUnlock()
 	if r != nil || n == 0 {
 		return r
@@ -138,8 +129,8 @@ func (m *Mapping) restorer() *strings.Replacer {
 	if m.replacer != nil {
 		return m.replacer
 	}
-	aliases := make([]string, 0, len(m.AliasToReal))
-	for a, real := range m.AliasToReal {
+	aliases := make([]string, 0, len(m.aliasToReal))
+	for a, real := range m.aliasToReal {
 		if a != "" && real != "" {
 			aliases = append(aliases, a)
 		}
@@ -155,7 +146,7 @@ func (m *Mapping) restorer() *strings.Replacer {
 	})
 	pairs := make([]string, 0, 2*len(aliases))
 	for _, a := range aliases {
-		pairs = append(pairs, a, m.AliasToReal[a])
+		pairs = append(pairs, a, m.aliasToReal[a])
 	}
 	m.replacer = strings.NewReplacer(pairs...)
 	return m.replacer
@@ -167,49 +158,4 @@ func randomAlias(typ EntityType) string {
 	// fallback here would only mask a broken entropy source.
 	_, _ = rand.Read(buf)
 	return AliasTokenPrefix + string(typ) + "_" + strings.ToUpper(hex.EncodeToString(buf))
-}
-
-// legacy builds the Anonymizer behind the deprecated functions: the default
-// detectors, random aliases, and the per-call type filter.
-func legacy(types []EntityType) *Anonymizer {
-	return &Anonymizer{detectors: filterDetectors(registry, types), alias: RandomAlias}
-}
-
-// Anonymize detects PII/secrets in text and replaces each match with an alias
-// recorded in mapping. It reports whether text was changed. A nil mapping
-// returns text unchanged.
-//
-// Deprecated: use New(...).Anonymize, which detects once with a fixed
-// configuration, supports keyed/custom aliases and reports errors.
-func Anonymize(text string, mapping *Mapping, types ...EntityType) (string, bool) {
-	out, ok, err := legacy(types).Anonymize(text, mapping)
-	if err != nil {
-		return text, false
-	}
-	return out, ok
-}
-
-// Restore replaces every alias in text with the real value it stands for.
-//
-// Deprecated: use Mapping.Restore.
-func Restore(text string, mapping *Mapping) (string, bool) {
-	return mapping.Restore(text)
-}
-
-// AnonymizeValue anonymizes every string in a decoded JSON-like value.
-//
-// Deprecated: use Anonymizer.AnonymizeValue.
-func AnonymizeValue(value interface{}, mapping *Mapping, types ...EntityType) (interface{}, bool) {
-	v, ok, err := legacy(types).AnonymizeValue(value, mapping)
-	if err != nil {
-		return value, false
-	}
-	return v, ok
-}
-
-// RestoreValue is AnonymizeValue's inverse.
-//
-// Deprecated: use Anonymizer.RestoreValue.
-func RestoreValue(value interface{}, mapping *Mapping) (interface{}, bool) {
-	return legacy(nil).RestoreValue(value, mapping)
 }

@@ -199,23 +199,9 @@ func TestRoundTripStructured(t *testing.T) {
 func TestRestoreIsSinglePass(t *testing.T) {
 	// A real value that itself looks like another alias must not be re-expanded.
 	m := NewMapping()
-	m.AliasToReal = map[string]string{"A1": "B1", "B1": "secret"}
+	m.aliasToReal = map[string]string{"A1": "B1", "B1": "secret"}
 	if got, _ := m.Restore("A1 B1"); got != "B1 secret" {
 		t.Fatalf("got %q", got)
-	}
-}
-
-func TestLegacyWrappers(t *testing.T) {
-	m := NewMapping()
-	out, ok := Anonymize(sample, m, TypeEmail)
-	if !ok || strings.Contains(out, "jane@") || !strings.Contains(out, "192.168.10.20") {
-		t.Fatalf("legacy filter: %q", out)
-	}
-	if back, _ := Restore(out, m); back != sample {
-		t.Fatalf("legacy restore: %q", back)
-	}
-	if got, ok := Anonymize(sample, nil); ok || got != sample {
-		t.Fatal("nil mapping should be a no-op")
 	}
 }
 
@@ -223,23 +209,6 @@ func TestLegacyWrappers(t *testing.T) {
 
 var benchText = strings.Repeat("Hello team. Contact jane@example.com or +1-415-555-0132 about ticket 42; "+
 	"server 192.168.10.20 key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGH. Lorem ipsum dolor sit amet. ", 200)
-
-// BenchmarkTwoPassSeed is the pre-redesign flow tingly-box had to use for
-// stable aliases: Detect to seed the mapping with derived aliases, then
-// Anonymize, which detects again.
-func BenchmarkTwoPassSeed(b *testing.B) {
-	alias, _ := KeyedAlias([]byte("k"))
-	b.SetBytes(int64(len(benchText)))
-	for i := 0; i < b.N; i++ {
-		m := NewMapping()
-		for _, match := range Detect(benchText) {
-			a := alias(match.Type, match.Value)
-			m.RealToAlias[match.Value] = a
-			m.AliasToReal[a] = match.Value
-		}
-		Anonymize(benchText, m)
-	}
-}
 
 func BenchmarkSinglePassKeyed(b *testing.B) {
 	a := mustNew(b, WithKey([]byte("k")))

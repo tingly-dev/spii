@@ -21,17 +21,6 @@ func DefaultDetectors() []Detector {
 	return append([]Detector(nil), registry...)
 }
 
-// Detect runs every built-in detector over text and returns all matches,
-// ordered by Start. When types is non-empty, only those entity types are
-// checked. Overlapping matches are pruned: a later detector's match is
-// dropped if it overlaps a byte range an earlier detector already claimed.
-//
-// For repeated use, or to detect and anonymize in one pass, build an
-// Anonymizer with New instead.
-func Detect(text string, types ...EntityType) []Match {
-	return detectWith(filterDetectors(registry, types), text)
-}
-
 func filterDetectors(ds []Detector, types []EntityType) []Detector {
 	if len(types) == 0 {
 		return ds

@@ -12,8 +12,6 @@ import (
 // Errors returned by New and the Anonymizer methods.
 var (
 	// ErrNilMapping: an Anonymizer was asked to anonymize without a Mapping.
-	// (The legacy Anonymize function silently returned the text unchanged,
-	// which leaks PII when the caller forgets to create a mapping.)
 	ErrNilMapping = errors.New("spii: nil Mapping")
 	// ErrEmptyKey: WithKey was given an empty key.
 	ErrEmptyKey = errors.New("spii: empty alias key")

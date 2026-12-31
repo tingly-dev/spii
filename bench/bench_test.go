@@ -165,8 +165,12 @@ func TestBenchAccuracy(t *testing.T) {
 		return s
 	}
 
+	an, err := spii.New()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range cases {
-		got := spii.Detect(c.text)
+		got := an.Detect(c.text)
 		gotUsed := make([]bool, len(got))
 		wantUsed := make([]bool, len(c.spans))
 

@@ -7,9 +7,10 @@ import (
 
 func TestAnonymizeRestoreRoundTrip(t *testing.T) {
 	mapping := NewMapping()
+	an := mustNew(t)
 	original := "Email me at jane@example.com or call +1-415-555-0132."
 
-	anonymized, changed := Anonymize(original, mapping)
+	anonymized, changed, _ := an.Anonymize(original, mapping)
 	if !changed {
 		t.Fatalf("expected Anonymize to report a change")
 	}
@@ -22,7 +23,7 @@ func TestAnonymizeRestoreRoundTrip(t *testing.T) {
 		}
 	}
 
-	restored, changed := Restore(anonymized, mapping)
+	restored, changed := mapping.Restore(anonymized)
 	if !changed {
 		t.Fatalf("expected Restore to report a change")
 	}
@@ -33,8 +34,9 @@ func TestAnonymizeRestoreRoundTrip(t *testing.T) {
 
 func TestAnonymizeStableAliasAcrossCalls(t *testing.T) {
 	mapping := NewMapping()
-	first, _ := Anonymize("contact jane@example.com", mapping)
-	second, _ := Anonymize("reminder: jane@example.com again", mapping)
+	an := mustNew(t)
+	first := anon(t, an, "contact jane@example.com", mapping)
+	second := anon(t, an, "reminder: jane@example.com again", mapping)
 
 	aliasFirst := extractAlias(t, first)
 	aliasSecond := extractAlias(t, second)
@@ -45,8 +47,9 @@ func TestAnonymizeStableAliasAcrossCalls(t *testing.T) {
 
 func TestAnonymizeNoMatchesNoChange(t *testing.T) {
 	mapping := NewMapping()
+	an := mustNew(t)
 	text := "nothing sensitive in this sentence at all"
-	got, changed := Anonymize(text, mapping)
+	got, changed, _ := an.Anonymize(text, mapping)
 	if changed || got != text {
 		t.Fatalf("expected no change for text with no PII, got %q changed=%v", got, changed)
 	}
@@ -54,9 +57,9 @@ func TestAnonymizeNoMatchesNoChange(t *testing.T) {
 
 func TestRestoreWithoutAliasPrefixIsNoop(t *testing.T) {
 	mapping := NewMapping()
-	mapping.AliasToReal["TINGLY_PII_EMAIL_DEADBEEF"] = "jane@example.com"
+	mapping.aliasToReal["TINGLY_PII_EMAIL_DEADBEEF"] = "jane@example.com"
 	text := "no alias tokens here"
-	got, changed := Restore(text, mapping)
+	got, changed := mapping.Restore(text)
 	if changed || got != text {
 		t.Fatalf("expected no-op restore, got %q changed=%v", got, changed)
 	}
@@ -64,16 +67,17 @@ func TestRestoreWithoutAliasPrefixIsNoop(t *testing.T) {
 
 func TestAnonymizeValueStructured(t *testing.T) {
 	mapping := NewMapping()
+	an := mustNew(t)
 	value := map[string]interface{}{
 		"to": "jane@example.com",
 		"cc": []interface{}{"john@example.com", "not an email"},
 	}
 
-	anonymized, changed := AnonymizeValue(value, mapping)
+	anonymized, changed, _ := an.AnonymizeValue(value, mapping)
 	if !changed {
 		t.Fatalf("expected AnonymizeValue to report a change")
 	}
-	restored, changed := RestoreValue(anonymized, mapping)
+	restored, changed := an.RestoreValue(anonymized, mapping)
 	if !changed {
 		t.Fatalf("expected RestoreValue to report a change")
 	}
@@ -93,13 +97,14 @@ func TestAnonymizeValueStructured(t *testing.T) {
 
 func TestAliasTokenDistinctPerValue(t *testing.T) {
 	mapping := NewMapping()
+	an := mustNew(t)
 	text := "jane@example.com and john@example.com are both on the thread"
-	anonymized, _ := Anonymize(text, mapping)
-	if len(mapping.RealToAlias) != 2 {
-		t.Fatalf("expected two distinct aliases, got %d: %v", len(mapping.RealToAlias), mapping.RealToAlias)
+	anonymized := anon(t, an, text, mapping)
+	if mapping.Len() != 2 {
+		t.Fatalf("expected two distinct aliases, got %d: %v", mapping.Len(), mapping.Aliases())
 	}
-	aliasJane := mapping.RealToAlias["jane@example.com"]
-	aliasJohn := mapping.RealToAlias["john@example.com"]
+	aliasJane, _ := mapping.AliasOf("jane@example.com")
+	aliasJohn, _ := mapping.AliasOf("john@example.com")
 	if aliasJane == aliasJohn {
 		t.Fatalf("two different real values got the same alias: %q", aliasJane)
 	}

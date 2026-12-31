@@ -50,13 +50,24 @@ Why the pseudonymization API looks the way it does (decision record).
 - **No package-level mutable state**: the registry is written only in `init`;
   `DefaultDetectors()` returns a copy.
 
-## Compatibility
+## Removal of the original API (v0.2.0)
 
-All old functions (`Detect`, `Anonymize`, `Restore`, `AnonymizeValue`,
-`RestoreValue`, `NewMapping`, `MayContainAlias`) keep their signatures and
-behaviour, marked `Deprecated` where a better form exists. `Mapping`'s
-exported maps stay (JSON persistence, existing callers) but direct access is
-not synchronized. A future v2 could unexport them and add JSON methods; we did
-not bump the major version since nothing broke. Behavioural nuance:
-`Restore` is now one pass, so a real value that equals another alias is no
-longer expanded a second time (previously order-dependent).
+The first redesign (v0.1.0) kept the old package-level functions as
+`Deprecated` wrappers. Since spii was barely adopted, v0.2.0 removes them
+rather than carrying a compatibility layer:
+
+- `Detect`, `Anonymize`, `Restore`, `AnonymizeValue`, `RestoreValue`,
+  `MayContainAlias` are gone. Plain detection without anonymizing stays as
+  `(*Anonymizer).Detect`, because it honours the same type filter and detector
+  set as `Anonymize` (so "what would be replaced" and "what is replaced" cannot
+  drift), and the bench corpus needs it.
+- `Mapping`'s maps are unexported; every access takes the lock. JSON
+  persistence of a Mapping is no longer offered (the struct tags went with the
+  fields); persist `Aliases()` yourself if needed. Nothing in the repo or its
+  known consumer serialised a Mapping.
+- The old nil-Mapping behaviour (silently return the text) was already gone
+  from the new API: `ErrNilMapping`.
+- Behavioural nuance carried over from v0.1.0: `Restore` is one pass, so a
+  real value that equals another alias is not expanded a second time.
+
+See [CHANGELOG.md](../CHANGELOG.md) for the migration table.

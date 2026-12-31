@@ -10,12 +10,21 @@ import "github.com/tingly-dev/spii"
 
 matches := spii.Detect(text)
 
-// Reversibly pseudonymize: replace each match with a stable alias token,
-// then restore it later.
-mapping := spii.NewMapping()
-anonymized, _ := spii.Anonymize(text, mapping)
-restored, _ := spii.Restore(anonymized, mapping)
+// Reversibly pseudonymize. Configure once, share freely (concurrency-safe).
+an, err := spii.New(
+	spii.WithTypes(spii.TypeEmail, spii.TypePhoneCN), // default: all types
+	spii.WithKey(key), // stable aliases: same key+value => same alias, any request
+)
+mapping := spii.NewMapping() // per conversation; reusable, concurrency-safe
+anonymized, changed, err := an.Anonymize(text, mapping) // one detection pass
+restored, _ := mapping.Restore(anonymized)
 ```
+
+Options: `WithTypes`, `WithDetectors` (extend/replace the detector set, see
+`DefaultDetectors`), `WithKey` (HMAC-SHA256 keyed deterministic aliases) or
+`WithAliasFunc` (your own). Without a key, aliases are random per Mapping.
+The old package-level `Detect`/`Anonymize`/`Restore` still work but are
+deprecated. Design rationale: [docs/api-design.md](docs/api-design.md).
 
 ## Scope
 

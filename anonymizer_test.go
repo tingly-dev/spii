@@ -260,3 +260,16 @@ func BenchmarkRestore(b *testing.B) {
 		m.Restore(out)
 	}
 }
+
+// Prompt-cache property: turn 2 re-sends turn 1's history plus new text, each
+// request with a fresh Mapping. The anonymized prefix must be byte-identical.
+func TestPrefixStableAcrossRequests(t *testing.T) {
+	a := mustNew(t, WithKey([]byte("k")))
+	turn1 := "mail jane@example.com from 192.168.10.20."
+	turn2 := turn1 + " Also cc john@example.com."
+	o1 := anon(t, a, turn1, NewMapping())
+	o2 := anon(t, a, turn2, NewMapping())
+	if !strings.HasPrefix(o2, o1) {
+		t.Fatalf("prefix changed:\n%q\n%q", o1, o2)
+	}
+}
